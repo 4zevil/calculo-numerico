@@ -1,207 +1,133 @@
+
+"""
+x1 + 3x2 +  x3 = 5
+2x1 +  x2 + 3x3 = 6
+3x1 + 2x2 +  x3 = 6
+ 
+Autovalores, raio espectral e condicionamento (só com `math`).
+"""
 import math
-
-# Coeficientes do sistema linear:
-
-a11, a12, a13, a14, b1 = 18, 3, 2, 2, 650
-a21, a22, a23, a24, b2 = 3, 14, 2, 5, 720
-a31, a32, a33, a34, b3 = 2, 4, 16, 6, 750
-a41, a42, a43, a44, b4 = 2, 3, 6, 24, 990
-
-precisao = 0.0000001
-max_iter = 100
-
-
-# ---------------------------------------------------------------
-# Funções auxiliares de matrizes (puro Python)
-# ---------------------------------------------------------------
-def matmul(X, Y):
-    n, m, p = len(X), len(Y), len(Y[0])
-    return [[sum(X[i][k] * Y[k][j] for k in range(m)) for j in range(p)] for i in range(n)]
-
-
-def inversa_triangular_inferior(L):
-    """Inversa de uma matriz triangular inferior (substituição direta)."""
-    n = len(L)
-    inv = [[0.0] * n for _ in range(n)]
-    for col in range(n):
-        for i in range(n):
-            e = 1.0 if i == col else 0.0
-            soma = sum(L[i][j] * inv[j][col] for j in range(i))
-            inv[i][col] = (e - soma) / L[i][i]
-    return inv
-
-
-# ---------------------------------------------------------------
-# Passo A: montar matriz A e vetor b
-# ---------------------------------------------------------------
-A = [
-    [a11, a12, a13, a14],
-    [a21, a22, a23, a24],
-    [a31, a32, a33, a34],
-    [a41, a42, a43, a44],
-]
-b = [b1, b2, b3, b4]
-n = len(b)
-
-
-# ---------------------------------------------------------------
-# Passo B: decompor A = D + L + U
-# ---------------------------------------------------------------
-D = [[A[i][j] if i == j else 0.0 for j in range(n)] for i in range(n)]
-L = [[A[i][j] if i > j else 0.0 for j in range(n)] for i in range(n)]
-U = [[A[i][j] if i < j else 0.0 for j in range(n)] for i in range(n)]
-
-
-# ---------------------------------------------------------------
-# Passo C: construir T = -(D+L)^-1 U
-# ---------------------------------------------------------------
-DL = [[D[i][j] + L[i][j] for j in range(n)] for i in range(n)]
-DL_inv = inversa_triangular_inferior(DL)
-T = [[-v for v in linha] for linha in matmul(DL_inv, U)]
-
-
-# ---------------------------------------------------------------
-# Passo D: autovalores de T pelo método QR
-# (Gram-Schmidt modificado; blocos 2x2 tratam autovalores complexos)
-# ---------------------------------------------------------------
-def decomposicao_qr(M):
-    n = len(M)
-    Q = [[0.0] * n for _ in range(n)]
-    R = [[0.0] * n for _ in range(n)]
-    V = [[M[i][j] for i in range(n)] for j in range(n)]  # colunas de M
-    for j in range(n):
-        for k in range(j):
-            R[k][j] = sum(Q[i][k] * V[j][i] for i in range(n))
-            for i in range(n):
-                V[j][i] -= R[k][j] * Q[i][k]
-        norma = sum(v * v for v in V[j]) ** 0.5
-        R[j][j] = norma
-        for i in range(n):
-            Q[i][j] = V[j][i] / norma if norma > 1e-300 else 0.0
-    return Q, R
-
-
-def extrair_autovalores(M, tol=1e-12):
-    n = len(M)
-    autovalores = []
-    i = 0
-    while i < n:
-        if i < n - 1 and abs(M[i + 1][i]) > tol:
-            a, b_, c, d = M[i][i], M[i][i + 1], M[i + 1][i], M[i + 1][i + 1]
-            tr, det = a + d, a * d - b_ * c
-            disc = tr * tr - 4 * det
-            if disc >= 0:
-                s = math.sqrt(disc)
-                autovalores += [((tr + s) / 2, 0.0), ((tr - s) / 2, 0.0)]
-            else:
-                s = math.sqrt(-disc)
-                autovalores += [(tr / 2, s / 2), (tr / 2, -s / 2)]
-            i += 2
+ 
+A = [[1, 3, 1],
+     [2, 1, 3],
+     [3, 2, 1]]
+b = [5, 6, 6]
+ 
+ 
+# ---------------- autovalores de uma matriz 3x3 ----------------
+def autovalores(M):
+    """Raízes do polinômio característico  z³ - tr z² + c2 z - det  (Durand-Kerner)."""
+    tr = M[0][0] + M[1][1] + M[2][2]
+    c2 = sum(M[i][i] * M[j][j] - M[i][j] * M[j][i] for i, j in ((0, 1), (0, 2), (1, 2)))
+    det = (M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1])
+           - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+           + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]))
+    p = lambda z: z**3 - tr * z**2 + c2 * z - det
+    s = 1 + max(abs(tr), abs(c2) ** 0.5, abs(det) ** (1 / 3))
+    r = [s * (0.4 + 0.9j) ** k for k in range(3)]
+    for _ in range(1000):
+        r = [r[i] - p(r[i]) / ((r[i] - r[(i + 1) % 3]) * (r[i] - r[(i + 2) % 3]))
+             for i in range(3)]
+    return [z.real if abs(z.imag) < 1e-9 else z for z in r]
+ 
+ 
+def raio(M):
+    return max(abs(z) for z in autovalores(M))
+ 
+ 
+def transposta(M):
+    return [[M[j][i] for j in range(3)] for i in range(3)]
+ 
+ 
+def produto(X, Y):
+    return [[sum(X[i][k] * Y[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+ 
+ 
+def cond(M):                       # cond_2 = sqrt(lambda_max / lambda_min) de MᵀM
+    ev = [z.real if isinstance(z, complex) else z for z in autovalores(produto(transposta(M), M))]
+    return math.sqrt(max(ev) / min(ev))
+ 
+ 
+# ---------------- matrizes de iteração ----------------
+def B_jacobi(M):                   # B = -D⁻¹ (L + U)
+    return [[0 if i == j else -M[i][j] / M[i][i] for j in range(3)] for i in range(3)]
+ 
+ 
+def B_gauss_seidel(M):             # B = -(D + L)⁻¹ U   (substituição direta, coluna a coluna)
+    B = [[0] * 3 for _ in range(3)]
+    for j in range(3):
+        u = [M[i][j] if i < j else 0 for i in range(3)]
+        y = [0] * 3
+        for i in range(3):
+            y[i] = (u[i] - sum(M[i][k] * y[k] for k in range(i))) / M[i][i]
+        for i in range(3):
+            B[i][j] = -y[i]
+    return B
+ 
+ 
+# ---------------- métodos iterativos ----------------
+def jacobi(M, c, tol=1e-8, max_it=1000):
+    x = [0, 0, 0]
+    for k in range(1, max_it + 1):
+        novo = [(c[i] - sum(M[i][j] * x[j] for j in range(3) if j != i)) / M[i][i]
+                for i in range(3)]
+        if max(abs(a - b_) for a, b_ in zip(novo, x)) < tol:
+            return novo, k
+        x = novo
+    return x, max_it
+ 
+ 
+def gauss_seidel(M, c, tol=1e-8, max_it=1000):
+    x = [0, 0, 0]
+    for k in range(1, max_it + 1):
+        ant = x[:]
+        for i in range(3):
+            x[i] = (c[i] - sum(M[i][j] * x[j] for j in range(3) if j != i)) / M[i][i]
+        if max(abs(a - b_) for a, b_ in zip(x, ant)) < tol:
+            return x, k
+    return x, max_it
+ 
+ 
+def relatorio(titulo, M, c):
+    rj, rg = raio(B_jacobi(M)), raio(B_gauss_seidel(M))
+    print(f"\n--- {titulo}")
+    print(f"rho(B_Jacobi) = {rj:.4f} | rho(B_Gauss-Seidel) = {rg:.4f}")
+    for nome, r, f in (("Jacobi", rj, jacobi), ("Gauss-Seidel", rg, gauss_seidel)):
+        if r < 1:
+            x, k = f(M, c)
+            print(f"  {nome:<13}: converge em {k:>3} it. -> x = {[round(v, 6) for v in x]}")
         else:
-            autovalores.append((M[i][i], 0.0))
-            i += 1
-    return autovalores  # lista de pares (parte real, parte imaginária)
-
-
-def autovalores_qr(M, max_it=5000, tol=1e-12):
-    Ak = [linha[:] for linha in M]
-    anterior = None
-    for _ in range(max_it):
-        Q, R = decomposicao_qr(Ak)
-        Ak = matmul(R, Q)
-        atual = sorted(extrair_autovalores(Ak), key=lambda z: (round(z[0], 9), round(z[1], 9)))
-        if anterior is not None and len(atual) == len(anterior):
-            if max(math.hypot(x[0] - y[0], x[1] - y[1]) for x, y in zip(atual, anterior)) < tol:
-                break
-        anterior = atual
-    return extrair_autovalores(Ak)
-
-
-autovalores = autovalores_qr(T)
-
-
-# ---------------------------------------------------------------
-# Passo E: raio espectral
-# ---------------------------------------------------------------
-rho = max(math.hypot(re, im) for re, im in autovalores)
-
-
-# ---------------------------------------------------------------
-# Métodos de solução
-# ---------------------------------------------------------------
-def gauss_seidel(A, b, precisao, max_iter):
-    n = len(b)
-    x = [0.0] * n
-    erro = float("inf")
-    for it in range(1, max_iter + 1):
-        x_ant = x[:]
-        for i in range(n):
-            soma = sum(A[i][j] * x[j] for j in range(n) if j != i)
-            x[i] = (b[i] - soma) / A[i][i]
-        erro = max(abs(x[i] - x_ant[i]) for i in range(n))
-        if erro < precisao:
-            return x, it, erro
-    return x, max_iter, erro
-
-
-def gauss_pivotamento(A, b):
-    n = len(b)
-    M = [A[i][:] + [b[i]] for i in range(n)]
-    for k in range(n):
-        p = max(range(k, n), key=lambda i: abs(M[i][k]))
-        if abs(M[p][k]) < 1e-15:
-            raise ValueError("Matriz singular")
-        M[k], M[p] = M[p], M[k]
-        for i in range(k + 1, n):
-            f = M[i][k] / M[k][k]
-            for j in range(k, n + 1):
-                M[i][j] -= f * M[k][j]
-    x = [0.0] * n
-    for i in range(n - 1, -1, -1):
-        x[i] = (M[i][n] - sum(M[i][j] * x[j] for j in range(i + 1, n))) / M[i][i]
-    return x
-
-
-# ---------------------------------------------------------------
-# Passo F: decisão rho(T) < 1 ?
-# ---------------------------------------------------------------
-print("Autovalores de T (método QR):")
-for re, im in autovalores:
-    if abs(im) < 1e-10:
-        print(f"  {re:.8f}")
-    else:
-        print(f"  {re:.8f} {im:+.8f}i")
-print(f"Raio espectral rho(T) = {rho:.8f}")
-
-if rho < 1:
-    # Passo G: Gauss-Seidel
-    print("rho(T) < 1  ->  Gauss-Seidel converge.\n")
-    x, iteracoes, erro = gauss_seidel(A, b, precisao, max_iter)
-    metodo = f"Gauss-Seidel ({iteracoes} iterações, erro final {erro:.2e})"
-    if erro >= precisao:
-        metodo += " - AVISO: precisão não atingida em max_iter"
-else:
-    # Passo H: método direto
-    print("rho(T) >= 1  ->  Gauss-Seidel não converge; usando Gauss com pivotamento.\n")
-    x = gauss_pivotamento(A, b)
-    metodo = "Gauss com pivotamento parcial (método direto)"
-
-
-# ---------------------------------------------------------------
-# Passo I: verificar erro e resíduo
-# ---------------------------------------------------------------
-residuo = [sum(A[i][j] * x[j] for j in range(n)) - b[i] for i in range(n)]
-x_ref = gauss_pivotamento(A, b)
-erro_ref = max(abs(x[i] - x_ref[i]) for i in range(n))
-
-# ---------------------------------------------------------------
-# Passo J: apresentar solução
-# ---------------------------------------------------------------
-print(f"Método usado: {metodo}\n")
-print("Solução:")
-for i, xi in enumerate(x, 1):
-    print(f"  x{i} = {xi:.8f}")
-print("\nResíduo |Ax - b|:")
-for i, r in enumerate(residuo, 1):
-    print(f"  linha {i}: {abs(r):.2e}")
-print(f"\nMaior diferença em relação ao método direto: {erro_ref:.2e}")
+            print(f"  {nome:<13}: DIVERGE (rho >= 1)")
+    return rj, rg
+ 
+ 
+# ---------------- análise ----------------
+print("Autovalores de A:", [f"{z:.4f}" for z in autovalores(A)])
+print(f"rho(A) = {raio(A):.4f} | cond(A) = {cond(A):.4f}")
+ 
+# 1) sistema como está
+relatorio("Sistema original", A, b)
+ 
+# 2) pré-condicionamento por permutação de linhas (pivoteamento): testa as 6 ordens
+print("\nPermutações de linhas (ordem das equações) -> rho(B):")
+melhor = None
+for perm in ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)):
+    Ap = [A[i] for i in perm]
+    if any(Ap[i][i] == 0 for i in range(3)):
+        continue
+    rj, rg = raio(B_jacobi(Ap)), raio(B_gauss_seidel(Ap))
+    print(f"  linhas {tuple(i + 1 for i in perm)}: Jacobi {rj:7.4f} | Gauss-Seidel {rg:7.4f}")
+    if melhor is None or rg < melhor[0]:
+        melhor = (rg, perm)
+perm = melhor[1]
+relatorio(f"Linhas reordenadas {tuple(i + 1 for i in perm)}", [A[i] for i in perm], [b[i] for i in perm])
+ 
+# 3) pré-condicionamento pelas equações normais: AᵀA x = Aᵀb  (simétrica definida positiva)
+At = transposta(A)
+N = produto(At, A)
+c = [sum(At[i][k] * b[k] for k in range(3)) for i in range(3)]
+print(f"\nEquações normais: AᵀA = {N}, Aᵀb = {c}")
+print(f"cond(AᵀA) = {cond(N):.4f} (=cond(A)² = {cond(A) ** 2:.4f}) | autovalores: "
+      f"{[round(z, 4) for z in autovalores(N)]}")
+relatorio("Equações normais AᵀA x = Aᵀb", N, c)
+ 
